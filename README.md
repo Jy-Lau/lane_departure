@@ -42,9 +42,12 @@ graph LR
     camera_input["/camera"]
     lane_detection["lane_detection"]
     lane_output["/lane_info"]
+    environment
     
     camera_input --> lane_detection
     lane_detection --> lane_output
+    lane_output --> environment
+
 ```
 
 ## Nodes
@@ -58,12 +61,19 @@ Description of what the node does.
 | `/camera`          | `sensor_msgs/msg/Image`         | Raw camera input for lane detection.       |
 | `/lane_info`          | `custom_msgs/msg/LaneInfo`         | Detected lane markings and relative position of the ego vehicle.       |
 
+## Custom Messages
+
+| **Messages**              | **Type**                  | **Description**                                       |
+|------------------------|---------------------------|-------------------------------------------------------|
+| `lane_markings`        | `Array`           | Array of lane markings.                               |
+| `lane_type`            | `string`                  | Type of lane marking (e.g., solid, dashed).           |
+
 #### Parameters (Runtime-Adjustable)
-| **Parameter Name**     | **Input**  | **Output**  | **Description**                                      |
-|------------------------|------------|-------------|------------------------------------------------------|
-| `use_canny`       |            |             | Use Canny edge detection for lane marking identification.  |
-| `use_hough`       |            |             | Use Hough Transform to detect lane lines.  |
-| `lane_color`       |            |             | Lane color to detect (e.g., `"white"`, `"yellow"`).   |
+| **Parameter Name**     | **Type**       | **Default Value** | **Description**                                                                 |
+|------------------------|----------------|-------------------|---------------------------------------------------------------------------------|
+| `use_canny`            | `boolean`      | `true`            | Enables or disables Canny edge detection for identifying lane markings.         |
+| `use_hough`            | `boolean`      | `true`            | Enables or disables Hough Transform for detecting lane lines.                   |
+| `lane_color`           | `string`       | `"white"`         | Specifies the color of lanes to detect (e.g., `"white"`, `"yellow"`).           |
 
 ## Testing
 
