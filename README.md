@@ -91,3 +91,11 @@ ros2 launch lane_detection lane_detection.launch.py
 ### Unit Tests
 To run the unit tests for this package, use the following command:
 
+```bash
+colcon test --packages-select lane_detection 
+```
+
+## License
+
+This project is licensed under the **Apache 2.0 License** - see the [LICENSE](LICENSE) file for details.
+
