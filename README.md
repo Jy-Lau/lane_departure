@@ -53,13 +53,12 @@ graph LR
 #### Message:LaneInfo
 | **Field Name**     | **Type**        | **Description**  | 
 |------------------------|-----------------|--------------------|
-| `lane_markings` | `float32`           | `Coordinates of detected lane markings in the form [x, y].`               | 
+| `lane_markings` | `Array of float32`           | `Coordinates of detected lane markings. Each element in the array represents a point [x, y], where x is the horizontal position and y is the vertical position (or depth) of the lane marking in the image or coordinate system. `               | 
 | `lane_type` | `string`           | `The type of lane marking (e.g., "solid", "dashed").`               |
 
 ## Example Message Format
 lane_markings:  
-  - [1.0, 2.0]  
-  - [3.0, 4.0]  
+  - [1.0, 2.0]   
 lane_type: "dashed"  
 
 
