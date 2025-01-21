@@ -36,20 +36,20 @@ ros2 launch lane_detection lane_detection.launch.py
 ```
 
 ## Architecture Diagram
-
-```mermaid
+``` mermaid
 graph LR
     camera_input["/camera"]
-    lane_detection["lane_detection"]
+    lane_detection["lane_detection"]:::lightBlueEllipse
     lane_output["/lane_info"]
-    environment
+    environment["environment"]:::lightBlueEllipse
     
     camera_input --> lane_detection
     lane_detection --> lane_output
     lane_output --> environment
 
-```
+    classDef lightBlueEllipse fill:#ADD8E6,stroke:#333,stroke-width:2px,rx:50,ry:25;
 
+```   
 ## Nodes
 
 ### Node: `lane_detection`
