@@ -29,7 +29,7 @@ graph LR
     lane_detection --> lane_output  
     lane_output --> environment  
 
-    classDef lightBlueEllipse fill:#ADD8E6,stroke:#333,stroke-width:2px,rx:50,ry:25;  
+    classDef ellipseClass fill:#00008B,stroke:#333,stroke-width:2px,rx:50,ry:25;  
   ```
 ## Nodes
 
