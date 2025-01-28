@@ -5,7 +5,7 @@ ROS2 lane detection package for Team Blaze.
 [Swaroop Somaling Tubaki](https://git.hs-coburg.de/swaroop_somaling_tubaki)  
 
 ## Overview  
-This package processes camera input to identify lane markings on the road and provides the ego vehicle's lane position and orientation. The package is optimized for real-time use in Team Blaze’s autonomous driving solution and integrates seamlessly with other modules.
+The Lane Detection module leverages vision-based techniques, such as Canny edge detection and Hough transform, to identify and track lane boundaries in camera images. Outputs include lane marker coordinates, curvature and orientation, which are published as messages for integration into the environmental model. The package is optimized for real-time use in Team Blaze’s autonomous driving solution.
 
 ## Table of Contents  
 - [Architecture Diagram](#architecture-diagram)  
