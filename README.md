@@ -55,12 +55,18 @@ graph LR
 |------------------------|-----------------|--------------------|
 | `lane_markings` | `Array of float32`           | `Coordinates of detected lane markings. Each element in the array represents a point [x, y], where x is the horizontal position and y is the vertical position (or depth) of the lane marking in the image or coordinate system. `               | 
 | `lane_type` | `string`           | `The type of lane marking (e.g., "solid", "dashed").`               |
+| `lane_confidence` | `float32`           | `Confidence level of the lane detection, ranging from 0.0 (no confidence) to 1.0 (high confidence).`               |
+| `lane_angle` | `float32`           | `The average angle of the detected lane lines, measured in degrees. Positive values indicate rightward angles, while negative values indicate leftward angles.`               |
+| `curvature_radius` | `float32`           | `The estimated radius of curvature of the detected lane, measured in meters. Smaller values represent sharper curves, while larger values represent straighter lanes.`               |
 
 ## Example Message Format
 lane_markings:  
-  - [1.0, 2.0]   
+  - [1.0, 2.0]  
+  - [3.0, 4.0]  
 lane_type: "dashed"  
-
+lane_confidence: 0.85  
+lane_angle: 15.0  
+curvature_radius: 120.0  
 
 
 ## Installation
