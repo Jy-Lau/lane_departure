@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>custom_msgs</name>
+  <version>0.0.0</version>
+  <description>Custom ROS 2 message package.</description>
+  <maintainer email="swa8082s@hs-coburg.de">swa8082s@hs-coburg.de</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>rclcpp</depend>
+  <depend>std_msgs</depend>
+  
+  <depend>rosidl_default_generators</depend>
+  <depend>rosidl_default_runtime</depend>
+  <member_of_group>rosidl_interface_packages</member_of_group>
+
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
