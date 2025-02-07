@@ -15,7 +15,7 @@ class LaneDetectionNode(Node):
         # Subscribe to the raw image topic
         self.subscription = self.create_subscription(
             Image,
-            '/image',  # Input topic for camera frames
+            '/camera/camera/color/image_raw',  # Input topic for camera frames
             self.image_callback,
             10
         )
