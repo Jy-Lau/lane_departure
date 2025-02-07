@@ -8,7 +8,7 @@ from cv_bridge import CvBridge
 class CameraPublisher(Node):
     def __init__(self):
         super().__init__('camera_publisher')
-        self.publisher = self.create_publisher(Image, '/image', 10)
+        self.publisher = self.create_publisher(Image, '/camera/camera/color/image_raw', 10)
         self.bridge = CvBridge()
         self.timer = self.create_timer(0.1, self.publish_frame)  # Publish at 10Hz
         self.cap = cv2.VideoCapture(0)  # Open the laptop camera
