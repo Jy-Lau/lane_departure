@@ -20,17 +20,15 @@ The Lane Detection module leverages vision-based techniques, such as Canny edge 
 
 ```mermaid  
 graph LR  
-    camera_input["/camera"]  
-    lane_detection["lane_detection"]:::lightBlueEllipse  
+    camera_input["/camera/camera/color/image_raw"]  
+    lane_detection["lane_detection"]:::ellipseClass 
     lane_output["/lane_info"]  
-    environment["environment"]:::lightBlueEllipse  
     
     camera_input --> lane_detection  
     lane_detection --> lane_output  
-    lane_output --> environment  
 
-    classDef ellipseClass fill:#00008B,stroke:#333,stroke-width:2px,rx:50,ry:25;  
-  ```
+    classDef ellipseClass fill:#00008B,stroke:#333,stroke-width:2px,rx:50,ry:25;
+  ````
 ## Nodes
 
 ### Node: `lane_detection`
@@ -38,7 +36,7 @@ graph LR
 #### Topics
 | **Topic Name**         | **Input/Output**                  |**Type**                  | **Description**                |
 |------------------------|-----------------------------------|--------------------------|--------------------------------|
-| `/camera`| `Input` |`sensor_msgs/msg/Image`    | Raw camera input for lane detection.    |
+| `/camera/camera/color/image_raw`| `Input` |`sensor_msgs/msg/Image`    | Raw camera input for lane detection.    |
 | `/lane_info`       | `Output` |`custom_msgs/msg/LaneInfo`    | Detected lane markings and ego vehicle’s relative position.     |
 
 #### Parameters (Runtime-Adjustable)
