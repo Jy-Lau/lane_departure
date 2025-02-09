@@ -72,11 +72,15 @@ curvature_radius: 120.0
 ```bash
  git clone https://git.hs-coburg.de/TEAM_BLAZE/lane_detection.git
 ```
-2. Build the package:
+2. Install python dependencies:
+```bash
+ pip install -r requirements.txt
+```
+3. Build the package:
 ```bash
  colcon build --packages-select-up-to lane_detection
 ```
-3. Source the workspace:
+4. Source the workspace:
 ```bash
  source install/setup.bash
 ```
