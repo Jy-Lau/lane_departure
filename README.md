@@ -37,7 +37,7 @@ graph LR
 | **Topic Name**         | **Input/Output**                  |**Type**                  | **Description**                |
 |------------------------|-----------------------------------|--------------------------|--------------------------------|
 | `/camera/camera/color/image_raw`| `Input` |`sensor_msgs/msg/Image`    | Raw camera input for lane detection.    |
-| `/lane_info`       | `Output` |`custom_msgs/msg/LaneInfo`    | Detected lane markings and ego vehicle’s relative position.     |
+| `/lane_info`       | `Output` |`custom_msg/msg/LaneInfo`    | Detected lane markings and ego vehicle’s relative position.     |
 
 #### Parameters (Runtime-Adjustable)
 | **Parameter Name**     | **Type**        | **Default Value**  | **Description**                                      |
