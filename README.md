@@ -5,7 +5,7 @@ ROS2 lane detection package for Team Blaze.
 [Swaroop Somaling Tubaki](https://git.hs-coburg.de/swaroop_somaling_tubaki)  
 
 ## Overview  
-The Lane Detection module uses a YOLOv5 segmentation model to detect and track lane boundaries in real-time from camera input. The output includes a masked overlay image and lane information such as confidence and curvature, which is published for integration with the environmental model. This package is optimized for Team Blaze’s autonomous driving platform.
+The Lane Detection module uses a YOLOv5 segmentation model to detect and track lane boundaries in real-time from camera input. The output includes a masked overlay image and lane information such as confidence and curvature.
 
 ## Table of Contents  
 - [Architecture Diagram](#architecture-diagram)  
