@@ -1,112 +1,110 @@
 import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import Image
-from custom_msg.msg import LaneInfo  # Import the custom message
+from custom_msg.msg import LaneInfo
 import cv2
 from cv_bridge import CvBridge
 import numpy as np
-import math
+import torch
+import os
 
 
 class LaneDetectionNode(Node):
     def __init__(self):
         super().__init__('lane_detection_node')
 
-        # Subscribe to the raw image topic
         self.subscription = self.create_subscription(
             Image,
-            '/camera/camera/color/image_raw',  # Input topic for camera frames
+            '/camera/camera/color/image_raw',
             self.image_callback,
             10
         )
-
-        # Publisher for processed lane-detection image
         self.lane_image_publisher = self.create_publisher(Image, '/lane_image', 10)
-
-        # Publisher for lane information (LaneInfo)
         self.lane_info_publisher = self.create_publisher(LaneInfo, '/lane_info', 10)
 
-        self.get_logger().info("Lane detection node started.")
         self.bridge = CvBridge()
+        self.get_logger().info("Lane detection node with YOLOv5 started.")
+
+        # === Load trained YOLOv5 segmentation model ===
+        weights_path = '/home/swaroop/ros2_ws/src/lane_detection-main 1/lane_detection-main/lane_detection/src/lane_detection/resource/best.pt'
+        device = torch.device('cpu')  # Use 'cuda' if GPU is available
+
+        from yolov5.models.yolo import Model
+        model_cfg_path = '/home/swaroop/ros2_ws/src/lane_detection-main 1/lane_detection-main/lane_detection/src/lane_detection/yolov5/models/segment/yolov5s-seg.yaml'
+        self.model = Model(cfg=model_cfg_path, ch=3, nc=1)  # nc=1 for single-class (lane_lines)
+        state_dict = torch.load(weights_path, map_location=device)['model'].float().state_dict()
+        self.model.load_state_dict(state_dict)
+        self.model.eval()
+        self.model.to(device)
+        self.imgsz = 412
+        self.device = device
 
     def image_callback(self, msg):
-        # Convert ROS Image message to OpenCV format
         frame = self.bridge.imgmsg_to_cv2(msg, desired_encoding='bgr8')
-
-        # Perform lane detection
         lanes, lane_info = self.detect_lanes(frame)
 
-        # Publish the lane-detection image to /lane_image
         lane_image_msg = self.bridge.cv2_to_imgmsg(lanes, encoding='bgr8')
         self.lane_image_publisher.publish(lane_image_msg)
-
-        # Publish lane information to /lane_info
         self.lane_info_publisher.publish(lane_info)
 
-        # Display the output locally
         cv2.imshow("Lane Detection", lanes)
         cv2.waitKey(1)
 
     def detect_lanes(self, frame):
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        blur = cv2.GaussianBlur(gray, (5, 5), 0)
-        edges = cv2.Canny(blur, 50, 150)
+        original_shape = frame.shape[:2]
+        img = cv2.resize(frame, (self.imgsz, self.imgsz))
+        img = img[:, :, ::-1]  # BGR to RGB
+        img = np.ascontiguousarray(img)
 
-        mask = np.zeros_like(edges)
-        height, width = edges.shape
-        polygon = np.array([[
-            (0, height),
-            (width, height),
-            (width // 2, int(height * 0.5))
-        ]], np.int32)
-        cv2.fillPoly(mask, polygon, 255)
-        roi = cv2.bitwise_and(edges, mask)
+        # Define region of interest (ROI) mask: lower 40 percent of the image
+        roi_mask = np.zeros(original_shape, dtype=np.uint8)
+        roi_mask[int(original_shape[0] * 0.6):, :] = 1  # Only keep lower 40 percent
 
-        lines = cv2.HoughLinesP(roi, 1, np.pi / 180, 50, maxLineGap=50)
-        line_image = np.zeros_like(frame)
-        lane_markings = []
-        lane_angles = []
-        curvature_radius = 0.0
+        img_tensor = torch.from_numpy(img).to(self.device).permute(2, 0, 1).float() / 255.0
+        img_tensor = img_tensor.unsqueeze(0)
 
-        if lines is not None:
-            for line in lines:
-                x1, y1, x2, y2 = line[0]
-                cv2.line(line_image, (x1, y1), (x2, y2), (0, 255, 0), 5)
-                lane_markings.append([x1, y1, x2, y2])
+        with torch.no_grad():
+            pred, out, _ = self.model(img_tensor)
 
-                # Calculate angle of the line
-                angle = math.degrees(math.atan2(y2 - y1, x2 - x1))
-                lane_angles.append(angle)
+        if out is not None and len(pred):
+            proto = out[0]           # shape [32, H, W]
+            pred = pred[0]           # shape [num_boxes, 6+32]
 
-            # Estimate curvature radius (simplified example)
-            if len(lines) > 1:
-                curvature_radius = self.estimate_curvature(lane_markings)
+            if pred.shape[0] > 0:
+                # Use the mask with the highest confidence
+                best_idx = pred[:, 4].argmax()
+                masks_in = pred[:, 6:] @ proto.reshape(proto.shape[0], -1)  # [n, H*W]
+                masks_in = masks_in.sigmoid().reshape(-1, proto.shape[1], proto.shape[2])  # [n, H, W]
 
-        combined = cv2.addWeighted(frame, 0.8, line_image, 1, 1)
+                mask = masks_in[best_idx].cpu().numpy()
+                mask_resized = cv2.resize(mask, (original_shape[1], original_shape[0]))
+                mask_binary = (mask_resized > 0.8).astype(np.uint8) * 255  # Higher threshold
+                # Apply ROI mask
+                mask_binary = cv2.bitwise_and(mask_binary, mask_binary, mask=roi_mask)
+            else:
+                mask_binary = np.zeros(original_shape, dtype=np.uint8)
+        else:
+            mask_binary = np.zeros(original_shape, dtype=np.uint8)
 
-        # Prepare LaneInfo message
+        mask_colored = np.zeros_like(frame)
+        mask_colored[:, :, 2] = mask_binary  # Set red channel
+        combined = cv2.addWeighted(frame, 0.8, mask_colored, 0.5, 0)
+
         lane_info = LaneInfo()
-        lane_info.lane_markings = [float(coord) for line in lane_markings for coord in line]
-        lane_info.lane_type = 'solid' if len(lane_markings) > 1 else 'dashed'
-        lane_info.lane_confidence = 1.0 if lines is not None else 0.0
-        lane_info.lane_angle = float(np.mean(lane_angles)) if lane_angles else 0.0
-        lane_info.curvature_radius = curvature_radius
+        lane_info.lane_markings = []  # You can add coordinates if needed
+        lane_info.lane_type = 'segmented'
+        lane_info.lane_confidence = 1.0 if np.any(mask_binary) else 0.0
+        lane_info.lane_angle = 0.0
+        lane_info.curvature_radius = 0.0
 
         return combined, lane_info
-
-    def estimate_curvature(self, lane_markings):
-        # Simple approximation: Use x-coordinates of lane markings for curvature estimation
-        x_coords = [line[0] for line in lane_markings] + [line[2] for line in lane_markings]
-        curvature_radius = 1 / (np.std(x_coords) + 1e-6)  # Avoid division by zero
-        return curvature_radius
 
 
 def main(args=None):
     rclpy.init(args=args)
     node = LaneDetectionNode()
-
     try:
-        rclpy.spin(node)  # Keep the node running
+        rclpy.spin(node)
     except KeyboardInterrupt:
         pass
     finally:
@@ -116,3 +114,4 @@ def main(args=None):
 
 if __name__ == "__main__":
     main()
+
