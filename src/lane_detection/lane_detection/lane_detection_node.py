@@ -1,104 +1,119 @@
 import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import Image
-from custom_msg.msg import LaneInfo
 import cv2
 from cv_bridge import CvBridge
 import numpy as np
-import torch
+from ament_index_python.packages import get_package_share_directory
 import os
-
+import torch
+from model.model import TwinLiteNetPlus
+import torch.nn.functional as F
 
 class LaneDetectionNode(Node):
     def __init__(self):
         super().__init__('lane_detection_node')
-
-        self.subscription = self.create_subscription(
-            Image,
+        package_path = get_package_share_directory('lane_detection')
+        model_file = os.path.join(package_path, 'model', 'model.pth')
+        self.declare_parameter('config', 'medium') #nano,small,medium,large
+        config = self.get_parameter('config').get_parameter_value().string_value
+        model = TwinLiteNetPlus(config).cuda()
+        model.load_state_dict(torch.load(model_file))
+        model.eval()
+        self.model = model
+        img = torch.zeros((1, 3, 640, 640), device="cuda:0")  # warm up run
+        model(img)
+        self.image_pub = self.create_publisher(Image, '/segmentation_image', 30)
+        self.subscription = self.create_subscription(Image,
             '/camera/camera/color/image_raw',
             self.image_callback,
-            10
+            30
         )
-        self.lane_image_publisher = self.create_publisher(Image, '/lane_image', 10)
-        self.lane_info_publisher = self.create_publisher(LaneInfo, '/lane_info', 10)
-
         self.bridge = CvBridge()
-        self.get_logger().info("Lane detection node with YOLOv5 started.")
-
-        # === Load trained YOLOv5 segmentation model ===
-        weights_path = '/home/swaroop/ros2_ws/src/lane_detection-main 1/lane_detection-main/lane_detection/src/lane_detection/resource/best.pt'
-        device = torch.device('cpu')  # Use 'cuda' if GPU is available
-
-        from yolov5.models.yolo import Model
-        model_cfg_path = '/home/swaroop/ros2_ws/src/lane_detection-main 1/lane_detection-main/lane_detection/src/lane_detection/yolov5/models/segment/yolov5s-seg.yaml'
-        self.model = Model(cfg=model_cfg_path, ch=3, nc=1)  # nc=1 for single-class (lane_lines)
-        state_dict = torch.load(weights_path, map_location=device)['model'].float().state_dict()
-        self.model.load_state_dict(state_dict)
-        self.model.eval()
-        self.model.to(device)
-        self.imgsz = 412
-        self.device = device
 
     def image_callback(self, msg):
         frame = self.bridge.imgmsg_to_cv2(msg, desired_encoding='bgr8')
-        lanes, lane_info = self.detect_lanes(frame)
+        self.detect_lanes(frame)
 
-        lane_image_msg = self.bridge.cv2_to_imgmsg(lanes, encoding='bgr8')
-        self.lane_image_publisher.publish(lane_image_msg)
-        self.lane_info_publisher.publish(lane_info)
+    def show_seg_result(self, img, result):
+        palette = np.random.randint(0, 255, size=(3, 3))
+        palette[0] = [0, 0, 0]
+        palette[1] = [0, 255, 0]
+        palette[2] = [255, 0, 0]
+        palette = np.array(palette)
+        assert palette.shape[0] == 3 # len(classes)
+        assert palette.shape[1] == 3
+        assert len(palette.shape) == 2
 
-        cv2.imshow("Lane Detection", lanes)
-        cv2.waitKey(1)
+        color_area = np.zeros((result[0].shape[0], result[0].shape[1], 3), dtype=np.uint8)
+        color_area[result[0] == 1] = [0, 255, 0] #Road
+        color_area[result[1] == 1] = [255, 0, 0] #Lane
+        color_seg = color_area
+
+        # convert to BGR
+        color_seg = color_seg[..., ::-1]
+        color_mask = np.mean(color_seg, 2)
+        img[color_mask != 0] = img[color_mask != 0] * 0.5 + color_seg[color_mask != 0] * 0.5
+        img = img.astype(np.uint8)
+        img = cv2.resize(img, (1280,720), interpolation=cv2.INTER_LINEAR)
+        return img
 
     def detect_lanes(self, frame):
-        original_shape = frame.shape[:2]
-        img = cv2.resize(frame, (self.imgsz, self.imgsz))
-        img = img[:, :, ::-1]  # BGR to RGB
-        img = np.ascontiguousarray(img)
-
-        # Define region of interest (ROI) mask: lower 40 percent of the image
-        roi_mask = np.zeros(original_shape, dtype=np.uint8)
-        roi_mask[int(original_shape[0] * 0.6):, :] = 1  # Only keep lower 40 percent
-
-        img_tensor = torch.from_numpy(img).to(self.device).permute(2, 0, 1).float() / 255.0
-        img_tensor = img_tensor.unsqueeze(0)
+        original_h, original_w = frame.shape[:2]
+        img = cv2.resize(frame, (640, 640))
+        img_rgb=cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+        img_tensor = torch.from_numpy(img_rgb).permute(2, 0, 1).unsqueeze(0).contiguous()  # [1, 3, H, W]
+        img_tensor = img_tensor.cuda().float() / 255.0
 
         with torch.no_grad():
-            pred, out, _ = self.model(img_tensor)
+            da_seg_out,ll_seg_out = self.model()
+        
+        da_seg_mask = F.interpolate(da_seg_out, size=(original_h, original_w), mode='bilinear', align_corners=False)
+        ll_seg_mask = F.interpolate(ll_seg_out, size=(original_h, original_w), mode='bilinear', align_corners=False)
 
-        if out is not None and len(pred):
-            proto = out[0]           # shape [32, H, W]
-            pred = pred[0]           # shape [num_boxes, 6+32]
+        _, da_seg_mask = torch.max(da_seg_mask, 1)
+        _, ll_seg_mask = torch.max(ll_seg_mask, 1)
 
-            if pred.shape[0] > 0:
-                # Use the mask with the highest confidence
-                best_idx = pred[:, 4].argmax()
-                masks_in = pred[:, 6:] @ proto.reshape(proto.shape[0], -1)  # [n, H*W]
-                masks_in = masks_in.sigmoid().reshape(-1, proto.shape[1], proto.shape[2])  # [n, H, W]
+        # Convert to numpy
+        da_seg_mask = da_seg_mask.squeeze().cpu().numpy().astype(np.uint8)
+        ll_seg_mask = ll_seg_mask.squeeze().cpu().numpy().astype(np.uint8)
 
-                mask = masks_in[best_idx].cpu().numpy()
-                mask_resized = cv2.resize(mask, (original_shape[1], original_shape[0]))
-                mask_binary = (mask_resized > 0.8).astype(np.uint8) * 255  # Higher threshold
-                # Apply ROI mask
-                mask_binary = cv2.bitwise_and(mask_binary, mask_binary, mask=roi_mask)
-            else:
-                mask_binary = np.zeros(original_shape, dtype=np.uint8)
-        else:
-            mask_binary = np.zeros(original_shape, dtype=np.uint8)
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+        da_seg_mask = cv2.morphologyEx(da_seg_mask, cv2.MORPH_CLOSE, kernel)
+        ll_seg_mask = cv2.morphologyEx(ll_seg_mask, cv2.MORPH_CLOSE, kernel)
 
-        mask_colored = np.zeros_like(frame)
-        mask_colored[:, :, 2] = mask_binary  # Set red channel
-        combined = cv2.addWeighted(frame, 0.8, mask_colored, 0.5, 0)
+        # Find contours of connected regions
+        contours, _ = cv2.findContours(da_seg_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        da_seg_mask_clean = np.zeros_like(da_seg_mask)
+        for cnt in contours:
+            area = cv2.contourArea(cnt)
+            if area >= 300:
+                cv2.drawContours(da_seg_mask_clean, [cnt], -1, color=1, thickness=-1)  # Fill the contour
+        
+        contours, _ = cv2.findContours(ll_seg_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        ll_seg_mask_clean = np.zeros_like(ll_seg_mask)
+        for cnt in contours:
+            area = cv2.contourArea(cnt)
+            if area >= 300:
+                cv2.drawContours(ll_seg_mask_clean, [cnt], -1, color=1, thickness=-1)  # Fill the contour
 
-        lane_info = LaneInfo()
-        lane_info.lane_markings = []  # You can add coordinates if needed
-        lane_info.lane_type = 'segmented'
-        lane_info.lane_confidence = 1.0 if np.any(mask_binary) else 0.0
-        lane_info.lane_angle = 0.0
-        lane_info.curvature_radius = 0.0
+        # Create mask filled with ones (white = keep)
+        hood_mask = np.ones((640, 640), dtype=np.uint8) * 255
+        center = (350, 639)
+        axes = (275, 57)
+        angle = 0
+        startAngle = 0
+        endAngle = 180  # half ellipse (bottom)
 
-        return combined, lane_info
+        # Draw filled black half-ellipse to mask the hood region (bottom region that captured the car front)
+        cv2.ellipse(hood_mask, center, axes, angle, startAngle, endAngle, 0, thickness=-1)
 
+        da_seg_mask_clean = (da_seg_mask * (hood_mask // 255)).astype(np.uint8)
+        ll_seg_mask_clean = (ll_seg_mask * (hood_mask // 255)).astype(np.uint8)
+        img_vis = self.show_seg_result(frame, (da_seg_mask_clean, ll_seg_mask_clean))
+
+        img_msg = self.bridge.cv2_to_imgmsg(img_vis, encoding='bgr8')
+        self.image_pub.publish(img_msg)
 
 def main(args=None):
     rclpy.init(args=args)
@@ -114,4 +129,3 @@ def main(args=None):
 
 if __name__ == "__main__":
     main()
-
