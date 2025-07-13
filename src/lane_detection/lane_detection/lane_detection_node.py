@@ -18,7 +18,7 @@ class LaneDetectionNode(Node):
         self.declare_parameter('config', 'medium') #nano,small,medium,large
         config = self.get_parameter('config').get_parameter_value().string_value
         model = TwinLiteNetPlus(config).cuda()
-        model.load_state_dict(torch.load(model_file))
+        model.load_state_dict(torch.load(model_file, weights_only=True))
         model.eval()
         self.model = model
         img = torch.zeros((1, 3, 640, 640), device="cuda:0")  # warm up run
@@ -66,7 +66,7 @@ class LaneDetectionNode(Node):
         img_tensor = img_tensor.cuda().float() / 255.0
 
         with torch.no_grad():
-            da_seg_out,ll_seg_out = self.model()
+            da_seg_out,ll_seg_out = self.model(img_tensor)
         
         da_seg_mask = F.interpolate(da_seg_out, size=(original_h, original_w), mode='bilinear', align_corners=False)
         ll_seg_mask = F.interpolate(ll_seg_out, size=(original_h, original_w), mode='bilinear', align_corners=False)
@@ -78,9 +78,27 @@ class LaneDetectionNode(Node):
         da_seg_mask = da_seg_mask.squeeze().cpu().numpy().astype(np.uint8)
         ll_seg_mask = ll_seg_mask.squeeze().cpu().numpy().astype(np.uint8)
 
-        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
-        da_seg_mask = cv2.morphologyEx(da_seg_mask, cv2.MORPH_CLOSE, kernel)
-        ll_seg_mask = cv2.morphologyEx(ll_seg_mask, cv2.MORPH_CLOSE, kernel)
+        # kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+        # da_seg_mask = cv2.morphologyEx(da_seg_mask, cv2.MORPH_CLOSE, kernel)
+        # ll_seg_mask = cv2.morphologyEx(ll_seg_mask, cv2.MORPH_CLOSE, kernel)
+
+        ellipse_mask = np.ones((720, 1280), dtype=np.uint8) * 255
+        center = (700, 719)
+        axes = (579, 64)  # half-width and half-height of ellipse
+        angle = 0
+        startAngle = 180
+        endAngle = 360
+
+        # Draw filled black half-ellipse to mask the hood region (bottom region that captured the car front)
+        cv2.ellipse(ellipse_mask, center, axes, angle, startAngle, endAngle, 0, thickness=-1)
+
+        bottom_mask = np.zeros((720, 1280), dtype=np.uint8)
+        start_row = int(720 * 0.6)
+        bottom_mask[start_row:, :] = 255
+        hood_mask = cv2.bitwise_and(ellipse_mask, bottom_mask)
+
+        da_seg_mask_clean = (da_seg_mask * (hood_mask // 255)).astype(np.uint8)
+        ll_seg_mask_clean = (ll_seg_mask * (hood_mask // 255)).astype(np.uint8)
 
         # Find contours of connected regions
         contours, _ = cv2.findContours(da_seg_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -97,19 +115,6 @@ class LaneDetectionNode(Node):
             if area >= 300:
                 cv2.drawContours(ll_seg_mask_clean, [cnt], -1, color=1, thickness=-1)  # Fill the contour
 
-        # Create mask filled with ones (white = keep)
-        hood_mask = np.ones((640, 640), dtype=np.uint8) * 255
-        center = (350, 639)
-        axes = (275, 57)
-        angle = 0
-        startAngle = 0
-        endAngle = 180  # half ellipse (bottom)
-
-        # Draw filled black half-ellipse to mask the hood region (bottom region that captured the car front)
-        cv2.ellipse(hood_mask, center, axes, angle, startAngle, endAngle, 0, thickness=-1)
-
-        da_seg_mask_clean = (da_seg_mask * (hood_mask // 255)).astype(np.uint8)
-        ll_seg_mask_clean = (ll_seg_mask * (hood_mask // 255)).astype(np.uint8)
         img_vis = self.show_seg_result(frame, (da_seg_mask_clean, ll_seg_mask_clean))
 
         img_msg = self.bridge.cv2_to_imgmsg(img_vis, encoding='bgr8')
