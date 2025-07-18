@@ -27,6 +27,7 @@ setup(
         'console_scripts': [
             'camera_publisher = lane_detection.camera_publisher:main',
             'lane_detection_node = lane_detection.lane_detection_node:main',
+            'lane_computation_node = lane_detection.lane_computation_node:main',
         ],
     },
 )
