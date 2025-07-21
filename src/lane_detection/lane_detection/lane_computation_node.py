@@ -8,14 +8,22 @@ from visualization_msgs.msg import Marker
 from builtin_interfaces.msg import Duration
 from tf2_ros import Buffer, TransformListener
 import tf2_geometry_msgs
+from collections import deque
 
 class LaneComputationNode(Node):
     def __init__(self):
         super().__init__('lane_computation_node')
+
+        self.transform = None
+        self.tf_buffer = Buffer()
+        self.tf_listener = TransformListener(self.tf_buffer, self)
+        self.timer=self.create_timer(0.25, self.wait_for_transform)
         self.cur_pose = None
-        self.car_id=11
-        self.last_left_lane = None
-        self.last_right_lane = None
+
+        self.declare_parameter('car_id', 11)
+        self.car_id = self.get_parameter('car_id').get_parameter_value().integer_value
+        self.left_lane_history = deque(maxlen=10)
+        self.right_lane_history = deque(maxlen=10)
         self.marker_pub = self.create_publisher(Marker, '/lane_points', 10)
         self.create_timer(0.25, self.timer_callback)
         self.subscription_odom = self.create_subscription(Odometry, '/odom', self.odom_callback, 10)
@@ -28,10 +36,9 @@ class LaneComputationNode(Node):
         self.cur_pose=(position.x, position.y, yaw)
     
     def marker_callback(self, msg):
-        if self.cur_pose is None:
-            self.get_logger().warn("Current vehicle pose not available yet.")
+        if self.cur_pose is None or self.transform is None:
+            self.get_logger().warn("Current vehicle pose or transform not available yet.")
             return
-
         # Extract lane points
         lane_points = msg.points  # List of geometry_msgs/Point
 
@@ -40,13 +47,11 @@ class LaneComputationNode(Node):
             return
 
         # Convert to NumPy array
-        lane_array = np.array([[pt.x, pt.y] for pt in lane_points])
+        lane_array = np.array([[pt_transformed.point.x, pt_transformed.point.y] for pt in lane_points 
+                               for pt_transformed in [tf2_geometry_msgs.do_transform_point(pt, self.transform)]])
 
         # Find average of 5 closest points to vehicle
-        vehicle_xy = np.array(self.cur_pose[:2])
-        dists = np.linalg.norm(lane_array - vehicle_xy, axis=1)
-        closest_idxs = np.argsort(dists)[:min(5, len(dists))]
-        lane_avg_point = np.mean(lane_array[closest_idxs], axis=0)
+        lane_avg_point = np.mean(lane_array[:min(5, len(lane_array))], axis=0)
 
         # Calculate signed lateral distance, perpendicular from lane lines to vehicle
         x, y, yaw = self.cur_pose
@@ -55,15 +60,31 @@ class LaneComputationNode(Node):
         signed_lateral_distance = np.cross(heading_vec, pos_vec)
 
         if signed_lateral_distance <0:
-            self.last_right_lane=(lane_avg_point, abs(signed_lateral_distance))
+            last_right_lane=(lane_avg_point, abs(signed_lateral_distance))
+            self.right_lane_history.append(last_right_lane)
         else:
-            self.last_left_lane=(lane_avg_point, abs(signed_lateral_distance))
+            last_left_lane=(lane_avg_point, abs(signed_lateral_distance))
+            self.left_lane_history.append(last_left_lane)
+
+    def wait_for_transform(self):
+        self.get_logger().info("Waiting for transform from map to camera_depth_optical frame...")
+        try:
+            self.transform = self.tf_buffer.lookup_transform(
+                'map', 'camera_depth_optical_frame',
+                rclpy.time.Time(),
+                timeout=rclpy.duration.Duration(seconds=3.0)
+            )
+            self.get_logger().info("Got transform!")
+            self.destroy_timer(self.timer)
+        except Exception as e:
+            self.get_logger().warn(f"Could not transform: {e}")
 
     def timer_callback(self):
-        if self.cur_pose is None or self.last_left_lane is None or self.last_right_lane is None:
+        if self.cur_pose is None or len(self.left_lane_history)<=0 or len(self.right_lane_history)<=0:
             return
-        right_lane_pt, right_lane_dist = self.last_right_lane
-        left_lane_pt, left_lane_dist = self.last_left_lane
+        
+        right_lane_pt, right_lane_dist = self.right_lane_history[0]
+        left_lane_pt, left_lane_dist = self.left_lane_history[0]
 
         try:
             fl_wheel_tf = self.tf_buffer.lookup_transform('map', f'{self.car_id}/fl_wheel', rclpy.time.Time())
@@ -110,9 +131,9 @@ class LaneComputationNode(Node):
         marker.pose.orientation.w = 1.0
 
         # Size
-        marker.scale.x = 0.3
-        marker.scale.y = 0.3
-        marker.scale.z = 0.3
+        marker.scale.x = 0.03
+        marker.scale.y = 0.03
+        marker.scale.z = 0.03
 
         # Color
         marker.color.r = color_rgb[0]
