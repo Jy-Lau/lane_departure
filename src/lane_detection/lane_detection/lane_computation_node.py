@@ -25,6 +25,8 @@ class LaneComputationNode(Node):
         self.car_id = self.get_parameter('car_id').get_parameter_value().integer_value
         self.declare_parameter('offset', 0.2)
         self.offset = self.get_parameter('offset').get_parameter_value().double_value
+        self.declare_parameter('lane_width', 0.85)
+        self.lane_width = self.get_parameter('lane_width').get_parameter_value().double_value
         self.left_lane_history = deque(maxlen=1)
         self.right_lane_history = deque(maxlen=1)
         self.marker_pub = self.create_publisher(Marker, '/lane_points', 10)
@@ -135,11 +137,11 @@ class LaneComputationNode(Node):
             self.marker_pub.publish(self.create_point_marker(right_lane_pt, 1, [1.0, 0.0, 0.0], "right_lane_point")) # Red
         elif len(self.left_lane_history) > 0:
             left_lane_pt, left_lane_dist = self.left_lane_history[0]
-            offset = left_lane_dist - self.offset
+            offset = left_lane_dist - (self.lane_width / 2)
             self.marker_pub.publish(self.create_point_marker(left_lane_pt, 0, [0.0, 1.0, 0.0], "left_lane_point"))
         elif len(self.right_lane_history) > 0:
             right_lane_pt, right_lane_dist = self.right_lane_history[0]
-            offset = self.offset - right_lane_dist
+            offset = (self.lane_width / 2) - right_lane_dist
             self.marker_pub.publish(self.create_point_marker(right_lane_pt, 1, [1.0, 0.0, 0.0], "right_lane_point")) # Red
         else:
             return
