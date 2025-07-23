@@ -1,7 +1,7 @@
 import rclpy
 from rclpy.node import Node
 import numpy as np
-from geometry_msgs.msg import PointStamped, Point, TransformStamped
+from geometry_msgs.msg import PointStamped, TransformStamped
 from nav_msgs.msg import Odometry
 from tf_transformations import euler_from_quaternion, quaternion_from_euler
 from visualization_msgs.msg import Marker
@@ -9,7 +9,6 @@ from builtin_interfaces.msg import Duration
 from tf2_ros import Buffer, TransformListener, BufferCore
 from tf2_geometry_msgs import do_transform_point
 from collections import deque
-from sklearn.decomposition import PCA
 
 class LaneComputationNode(Node):
     def __init__(self):
@@ -23,7 +22,7 @@ class LaneComputationNode(Node):
 
         self.declare_parameter('car_id', 11)
         self.car_id = self.get_parameter('car_id').get_parameter_value().integer_value
-        self.declare_parameter('offset', 0.2)
+        self.declare_parameter('offset', 0.1)
         self.offset = self.get_parameter('offset').get_parameter_value().double_value
         self.declare_parameter('lane_width', 0.85)
         self.lane_width = self.get_parameter('lane_width').get_parameter_value().double_value
@@ -69,34 +68,14 @@ class LaneComputationNode(Node):
         buffer_core.set_transform(self.transform, "default")
 
         # Get transform from map → camera_depth_optical_frame
-        camera_to_map_tf = buffer_core.lookup_transform(
+        camera_to_map_tf = buffer_core.lookup_transform_core(
             "map", "camera_depth_optical_frame", rclpy.time.Time())
 
         lane_array = np.array([[pt_transformed.point.x, pt_transformed.point.y] for pt in lane_points
-                    for pt_transformed in [do_transform_point(pt, camera_to_map_tf)]])
-
-            # Check for sufficient points
-        if len(lane_array) < 2:
-            self.get_logger().error(f"Insufficient points for PCA.")
-            return
-
-        pca = PCA(n_components=2).fit(lane_array)
-        principal = pca.components_[0]
-
-        # Ensure consistent direction
-        if np.dot(principal, np.mean(lane_array, axis=0)) < 0:
-            principal = -principal
-
-        heading = np.array([np.cos(yaw), np.sin(yaw)])
-        angle_diff = np.arctan2(principal[1], principal[0]) - np.arctan2(heading[1], heading[0])
-        angle_diff = (angle_diff + np.pi) % (2 * np.pi) - np.pi  # wrap to [-π, π]
-
-        if abs(angle_diff) > np.deg2rad(30):
-            self.get_logger().info(f"Discard lane markings with angle diff {np.degrees(angle_diff):.2f} deg")
-            return  # discard lane, it's not aligned with driving direction
+                    for pt_transformed in [do_transform_point(PointStamped(header=msg.header, point=pt), camera_to_map_tf)]])
 
         # Find average of 5 closest points to vehicle
-        lane_avg_point = np.mean(lane_array[:min(5, len(lane_array))], axis=0)
+        lane_avg_point = np.mean(lane_array, axis=0)
 
         # Calculate signed lateral distance, perpendicular from lane lines to vehicle
         x, y, yaw = self.cur_pose
@@ -116,7 +95,7 @@ class LaneComputationNode(Node):
             self.left_lane_history.append(last_left_lane)
 
     def wait_for_transform(self):
-        self.get_logger().info("Waiting for transform from map to camera_depth_optical frame...")
+        self.get_logger().info(f"Waiting for transform from {self.car_id}/base_link to camera_depth_optical frame...")
         try:
             self.transform = self.tf_buffer.lookup_transform(
                 f'{self.car_id}/base_link', 'camera_depth_optical_frame',
@@ -146,7 +125,7 @@ class LaneComputationNode(Node):
         else:
             return
     
-        if offset >=0.1 and abs(offset) >= self.offset: # Vehicle is drifting towards the right
+        if offset >0 and abs(offset) >= self.offset: # Vehicle is drifting towards the right
             self.get_logger().warn(f"Warning: Lane departure shifting towards the right with lateral offset {offset:.2f}m")
         elif offset <0 and abs(offset) >= self.offset: # Vehicle is drifting towards the left
             self.get_logger().warn(f"Warning: Lane departure shifting towards the left with lateral offset {offset:.2f}m")

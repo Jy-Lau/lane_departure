@@ -27,14 +27,10 @@ class LaneDetectionNode(Node):
         self.declare_parameter('enable_display', False)
         self.enable_display = self.get_parameter('enable_display').get_parameter_value().bool_value
 
-        self.declare_parameter('da_min_area', 3000)
-        self.declare_parameter('ll_min_area', 700)
-        self.da_min_area = self.get_parameter('da_min_area').get_parameter_value().integer_value
+        self.declare_parameter('ll_min_area', 800)
         self.ll_min_area = self.get_parameter('ll_min_area').get_parameter_value().integer_value
         
-        self.declare_parameter('da_epsilon', 0.005)
-        self.declare_parameter('ll_epsilon', 0.004)
-        self.da_epsilon = self.get_parameter('da_epsilon').get_parameter_value().double_value
+        self.declare_parameter('ll_epsilon', 0.005)
         self.ll_epsilon = self.get_parameter('ll_epsilon').get_parameter_value().double_value
 
         package_path = get_package_share_directory('lane_detection')
@@ -48,12 +44,12 @@ class LaneDetectionNode(Node):
         img = torch.zeros((1, 3, 640, 640), device=self.device)  # warm up run
         model(img)
         
-        self.marker_pub = self.create_publisher(Marker, '/lane_lines', 10)
-        self.image_pub = self.create_publisher(Image, '/segmentation_image', 30)
+        self.marker_pub = self.create_publisher(Marker, '/lane_lines', 1)
+        self.image_pub = self.create_publisher(Image, '/segmentation_image', 1)
 
         color_sub = Subscriber(self, Image, '/camera/camera/color/image_raw')
         depth_sub = Subscriber(self, Image, '/camera/camera/aligned_depth_to_color/image_raw')
-        self.sync = ApproximateTimeSynchronizer([color_sub, depth_sub], queue_size=30, slop=0.1)
+        self.sync = ApproximateTimeSynchronizer([color_sub, depth_sub], queue_size=1, slop=0.1)
         self.sync.registerCallback(self.synced_callback)
         self.bridge = CvBridge()
 
@@ -75,18 +71,8 @@ class LaneDetectionNode(Node):
         self.detect_lanes(rgb_frame, depth_frame)
 
     def show_seg_result(self, img, result):
-        palette = np.random.randint(0, 255, size=(3, 3))
-        palette[0] = [0, 0, 0]
-        palette[1] = [0, 255, 0]
-        palette[2] = [255, 0, 0]
-        palette = np.array(palette)
-        assert palette.shape[0] == 3 # len(classes)
-        assert palette.shape[1] == 3
-        assert len(palette.shape) == 2
-
-        color_area = np.zeros((result[0].shape[0], result[0].shape[1], 3), dtype=np.uint8)
-        color_area[result[0] == 1] = [0, 255, 0] #Road
-        color_area[result[1] == 1] = [255, 0, 0] #Lane
+        color_area = np.zeros((result.shape[0], result.shape[1], 3), dtype=np.uint8)
+        color_area[result == 1] = [255, 0, 0] #Lane
         color_seg = color_area
 
         # convert to BGR
@@ -106,16 +92,13 @@ class LaneDetectionNode(Node):
         img_tensor = img_tensor.to(self.device).float() / 255.0
 
         with torch.no_grad():
-            da_seg_out,ll_seg_out = self.model(img_tensor)
+            _, ll_seg_out = self.model(img_tensor)
         
-        da_seg_mask = F.interpolate(da_seg_out, size=(original_h, original_w), mode='bilinear', align_corners=False)
         ll_seg_mask = F.interpolate(ll_seg_out, size=(original_h, original_w), mode='bilinear', align_corners=False)
 
-        _, da_seg_mask = torch.max(da_seg_mask, 1)
         _, ll_seg_mask = torch.max(ll_seg_mask, 1)
 
         # Convert to numpy
-        da_seg_mask = da_seg_mask.squeeze().cpu().numpy().astype(np.uint8)
         ll_seg_mask = ll_seg_mask.squeeze().cpu().numpy().astype(np.uint8)
 
         ellipse_mask = np.ones((720, 1280), dtype=np.uint8)
@@ -129,29 +112,14 @@ class LaneDetectionNode(Node):
         cv2.ellipse(ellipse_mask, center, axes, angle, startAngle, endAngle, 0, thickness=-1)
 
         bottom_mask = np.zeros((720, 1280), dtype=np.uint8)
-        start_row = int(720 * 0.65)
+        start_row = int(720 * 0.8)
         bottom_mask[start_row:, :] = 1
         hood_mask = cv2.bitwise_and(ellipse_mask, bottom_mask)
 
-        da_seg_mask = (da_seg_mask * hood_mask).astype(np.uint8)
         ll_seg_mask = (ll_seg_mask * hood_mask).astype(np.uint8)
 
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
-        da_seg_mask = cv2.morphologyEx(da_seg_mask, cv2.MORPH_CLOSE, kernel)
         ll_seg_mask = cv2.morphologyEx(ll_seg_mask, cv2.MORPH_CLOSE, kernel)
-
-        # Find contours of drivable region
-        contours, _ = cv2.findContours(da_seg_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        da_seg_mask_clean = np.zeros_like(da_seg_mask)
-        for cnt in contours:
-            area = cv2.contourArea(cnt)
-            if area < self.da_min_area:
-                continue
-            epsilon = self.da_epsilon * cv2.arcLength(cnt, True)
-            approx = cv2.approxPolyDP(cnt, epsilon, True)  # approx is Nx1x2 array
-            if len(approx) >= 5:
-                poly_points = approx.reshape(-1, 2)
-                cv2.drawContours(da_seg_mask_clean, [approx], -1, color=1, thickness=-1)
 
         contours, _ = cv2.findContours(ll_seg_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         ll_seg_mask_clean = np.zeros_like(ll_seg_mask)
@@ -164,7 +132,7 @@ class LaneDetectionNode(Node):
                 continue
             epsilon = self.ll_epsilon * cv2.arcLength(cnt, True)  # You can tune epsilon value
             approx = cv2.approxPolyDP(cnt, epsilon, False)  # approx is Nx1x2 array
-            if len(approx) >= 4:
+            if len(approx) >= 2:
                 lane_line_pts=[]
                 poly_points = approx.reshape(-1, 2)  # shape (N, 2), each row is (x, y)
                 cv2.drawContours(ll_seg_mask_clean, [approx], -1, color=1, thickness=-1)
@@ -180,12 +148,7 @@ class LaneDetectionNode(Node):
                     point.point.y = point_3d[1]
                     point.point.z = point_3d[2]
                     lane_line_pts.append(point)
-                if len(lane_line_pts) >=2:
-                    closest_idx = min(range(len(lane_line_pts)), key=lambda i: np.sqrt(lane_line_pts[i].point.x ** 2 +
-                                    lane_line_pts[i].point.y ** 2 + lane_line_pts[i].point.z ** 2))
-                    # Rotate the list so the closest point comes first, preserving shape
-                    lane_line_pts = lane_line_pts[closest_idx:] + lane_line_pts[:closest_idx]
-                    lane_lines.append(lane_line_pts)
+                lane_lines.append(lane_line_pts)
 
         for idx, lane_line_pts in enumerate(lane_lines):
             marker = Marker()
@@ -198,9 +161,9 @@ class LaneDetectionNode(Node):
 
             marker.scale.x = 0.03  # Line width in meters
             marker.color.a = 1.0
-            marker.color.r = 1.0 #if idx % 3 == 0 else 0.0
-            marker.color.g = 1.0 #if idx % 3 == 1 else 0.0
-            marker.color.b = 1.0 #if idx % 3 == 2 else 0.0
+            marker.color.r = 1.0
+            marker.color.g = 1.0
+            marker.color.b = 1.0
 
             marker.lifetime = Duration()
             marker.lifetime.sec = 2
@@ -217,8 +180,7 @@ class LaneDetectionNode(Node):
 
         if self.enable_display:
             # Mask out the region of drivable road segementation that overlaps with lane lines
-            da_seg_mask_clean = np.where(ll_seg_mask_clean == 1, 0, da_seg_mask_clean)
-            img_vis = self.show_seg_result(frame, (da_seg_mask_clean, ll_seg_mask_clean))
+            img_vis = self.show_seg_result(frame, ll_seg_mask_clean)
             img_msg = self.bridge.cv2_to_imgmsg(img_vis, encoding='bgr8')
             self.image_pub.publish(img_msg)
 
