@@ -19,9 +19,9 @@ RUN apt install -y curl software-properties-common && add-apt-repository univers
 RUN source /opt/ros/humble/setup.bash && colcon build
 
 # Clone Interior Monitoring
-RUN git clone https://git.hs-coburg.de/TEAM_BLAZE/lane_detection.git /lane_detection
-WORKDIR /lane_detection
-COPY model.pth /lane_detection/src/lane_detection/model
+RUN git clone https://git.hs-coburg.de/TEAM_BLAZE/lane_departure.git /lane_departure
+WORKDIR /lane_departure
+COPY model.pth /lane_departure/src/lane_departure/model
 RUN source /opt/ros/humble/setup.bash && colcon build
 
 # ROS_DOMAIN_ID for Car 11

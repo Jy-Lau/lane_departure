@@ -2,7 +2,7 @@ from setuptools import find_packages, setup
 import os
 from glob import glob
 
-package_name = 'lane_detection'
+package_name = 'lane_departure'
 
 setup(
     name=package_name,
@@ -18,16 +18,15 @@ setup(
     ],
     install_requires=['setuptools', 'numpy'],
     zip_safe=True,
-    maintainer='swa8082s',
-    maintainer_email='swa8082s@hs-coburg.de',
-    description='A ROS2 package for lane detection using OpenCV',
+    maintainer='jia0198s',
+    maintainer_email='jia0198s@hs-coburg.de',
+    description='A ROS2 package for lane departure using OpenCV',
     license='Apache License 2.0',
     tests_require=['pytest'],
     entry_points={
         'console_scripts': [
-            'camera_publisher = lane_detection.camera_publisher:main',
-            'lane_detection_node = lane_detection.lane_detection_node:main',
-            'lane_computation_node = lane_detection.lane_computation_node:main',
+            'lane_detection_node = lane_departure.lane_detection_node:main',
+            'lane_computation_node = lane_departure.lane_computation_node:main',
         ],
     },
 )

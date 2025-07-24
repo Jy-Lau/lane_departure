@@ -33,11 +33,9 @@ class LaneDetectionNode(Node):
         self.declare_parameter('ll_epsilon', 0.005)
         self.ll_epsilon = self.get_parameter('ll_epsilon').get_parameter_value().double_value
 
-        package_path = get_package_share_directory('lane_detection')
+        package_path = get_package_share_directory('lane_departure')
         model_file = os.path.join(package_path, 'model', 'model.pth')
-        self.declare_parameter('config', 'medium') #nano,small,medium,large
-        config = self.get_parameter('config').get_parameter_value().string_value
-        model = TwinLiteNetPlus(config).to(self.device)
+        model = TwinLiteNetPlus('medium').to(self.device)
         model.load_state_dict(torch.load(model_file, map_location=self.device, weights_only=True))
         model.eval()
         self.model = model
