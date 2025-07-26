@@ -8,14 +8,13 @@ ROS2 lane departure package for Team Blaze.
 [Swaroop Somaling Tubaki](https://git.hs-coburg.de/swaroop_somaling_tubaki) 
 
 ## Overview  
-This package implements two nodes: lane_detection_node and lane_computation node.
+The lane departure component consists of two core nodes: lane_detection_node and lane_computation_node. The lane_detection_node processes incoming camera images to detect 3D lane line points in camera_depth_optical_frame. It then publishes these detected lane lines as visualization_msgs/Marker messages on the /lane_lines topic. The lane_computation_node subscribes to both the /odom topic, to obtain the vehicle's current position and orientation, and the /lane_lines topic, to receive the detected lane line points data. It computes the average of the lane line points to determine a reference point and publishes this as a SPHERE marker on the /lane_points topic. Additionally, it convert the points to map frame classify if the lane line is at the vehicle left or right. Lastly, it calculates the lateral distance between the vehicle and the reference point of the lane lines to determine if the vehicle is within the lane or deviated from lane center, and logs warnings if lane departure is detected.
 
 ## Table of Contents
 - [Architecture Diagram](#architecture-diagram)
 - [User story](#user-story)
 - [Nodes](#nodes)
 - [Installation](#installation)
-- [Usage](#usage)
 - [Testing](#testing)
 - [License](#license)
 
@@ -115,14 +114,6 @@ colcon build --packages-select-up-to lane_departure
 source install/setup.bash
 ```
 
-## Usage
-### Launching the Nodes
-Launch all of the nodes in lane_departure package, run the following command:
-
-```bash
-ros2 launch lane_departure lane_departure.launch.py
-```
-
 ## Testing
 Before carrying out unit testing, please make sure to perform installation by colcon build and sourcing the workspace. To test only this package, perform ```colcon build --packages-select lane_departure``` is sufficient, without building other packages.
 ### Unit Tests
@@ -132,11 +123,11 @@ pip3 install pytest pytest-cov
 ```
 2. Run the unit tests for this package, use the following command:
 ```bash
-python3 -m pytest test/test_lane_departure.py
+python3 -m pytest test/test_lane_detection.py test/test_lane_computation.py
 ```
 3. Generate coverage report: 
 ```bash
-python3 -m pytest --cov=lane_departure.lane_detection_node --cov=lane_departure.lane_computation_node --cov-report=term --cov-report=html:test/htmlcov --cov-report=term-missing test/test_lane_departure.py
+python3 -m pytest --cov=lane_departure.lane_detection_node --cov=lane_departure.lane_computation_node --cov-report=term --cov-report=html:test/htmlcov --cov-report=term-missing test/
 ```
 4. Refer to the already generated [HTML Coverage Report](test/htmlcov/):
 ⚠️ **Important:** Gitea cannot render standalone HTML reports directly in-browser. To view the full report:
@@ -159,7 +150,7 @@ pylint --generate-rcfile > test/.pylintrc
 ```
 3. Run pylint:
 ```bash
-pylint --rcfile=test/.pylintrc lane_departure/ > test/pylint_report.txt
+pylint --rcfile=test/.pylintrc lane_departure/lane_departure/ > test/pylint_report.txt
 ```
 
 ### Code metrics
@@ -169,7 +160,7 @@ pip3 install lizard
 ```
 2. Run lizard:
 ```bash
-lizard lane_departure/lane_computation_node.py >test/lizard.txt
+lizard lane_departure/lane_departure/lane_detection_node.py lane_departure/lane_departure/lane_computation_node.py >test/lizard.txt
 ```
 
 ## License

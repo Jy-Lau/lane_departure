@@ -1,3 +1,4 @@
+from collections import deque
 import rclpy
 from rclpy.node import Node
 import numpy as np
@@ -8,7 +9,6 @@ from visualization_msgs.msg import Marker
 from builtin_interfaces.msg import Duration
 from tf2_ros import Buffer, TransformListener, BufferCore
 from tf2_geometry_msgs import do_transform_point
-from collections import deque
 
 class LaneComputationNode(Node):
     def __init__(self):
@@ -30,13 +30,16 @@ class LaneComputationNode(Node):
         self.right_lane_history = deque(maxlen=1)
         self.marker_pub = self.create_publisher(Marker, '/lane_points', 10)
         self.create_timer(0.25, self.timer_callback)
-        self.subscription_odom = self.create_subscription(Odometry, '/odom', self.odom_callback, 10)
-        self.subscription_marker = self.create_subscription(Marker, '/lane_lines', self.marker_callback, 10)
+        self.subscription_odom = self.create_subscription(Odometry, '/odom',
+                                                          self.odom_callback, 10)
+        self.subscription_marker = self.create_subscription(Marker, '/lane_lines',
+                                                            self.marker_callback, 10)
 
     def odom_callback(self, msg):
         position = msg.pose.pose.position
         orientation = msg.pose.pose.orientation
-        _, _, yaw = euler_from_quaternion([orientation.x, orientation.y, orientation.z, orientation.w])
+        _, _, yaw = euler_from_quaternion([orientation.x, orientation.y, 
+                                           orientation.z, orientation.w])
         self.cur_pose=(position.x, position.y, yaw)
     
     def marker_callback(self, msg):
@@ -45,10 +48,6 @@ class LaneComputationNode(Node):
             return
         # Extract lane points
         lane_points = msg.points
-
-        if len(lane_points) <= 0:
-            self.get_logger().info("No lane points in received marker.")
-            return
 
         x, y, yaw = self.cur_pose
         tf = TransformStamped()
@@ -71,8 +70,10 @@ class LaneComputationNode(Node):
         camera_to_map_tf = buffer_core.lookup_transform_core(
             "map", "camera_depth_optical_frame", rclpy.time.Time())
 
-        lane_array = np.array([[pt_transformed.point.x, pt_transformed.point.y] for pt in lane_points
-                    for pt_transformed in [do_transform_point(PointStamped(header=msg.header, point=pt), camera_to_map_tf)]])
+        lane_array = np.array([[pt_transformed.point.x, pt_transformed.point.y] 
+                               for pt in lane_points for pt_transformed in 
+                               [do_transform_point(PointStamped(header=msg.header, 
+                                point=pt), camera_to_map_tf)]])
 
         # Find average of 5 closest points to vehicle
         lane_avg_point = np.mean(lane_array, axis=0)
@@ -95,7 +96,8 @@ class LaneComputationNode(Node):
             self.left_lane_history.append(last_left_lane)
 
     def wait_for_transform(self):
-        self.get_logger().info(f"Waiting for transform from {self.car_id}/base_link to camera_depth_optical frame...")
+        self.get_logger().info(f"Waiting for transform from {self.car_id}/base_link to \
+                               camera_depth_optical frame...")
         try:
             self.transform = self.tf_buffer.lookup_transform(
                 f'{self.car_id}/base_link', 'camera_depth_optical_frame',
@@ -112,25 +114,32 @@ class LaneComputationNode(Node):
             right_lane_pt, right_lane_dist = self.right_lane_history[0]
             left_lane_pt, left_lane_dist = self.left_lane_history[0]
             offset = (left_lane_dist - right_lane_dist) / 2
-            self.marker_pub.publish(self.create_point_marker(left_lane_pt, 0, [0.0, 1.0, 0.0], "left_lane_point"))   # Green
-            self.marker_pub.publish(self.create_point_marker(right_lane_pt, 1, [1.0, 0.0, 0.0], "right_lane_point")) # Red
+            self.marker_pub.publish(self.create_point_marker(left_lane_pt, 0, 
+                                    [0.0, 1.0, 0.0], "left_lane_point"))   # Green
+            self.marker_pub.publish(self.create_point_marker(right_lane_pt, 1, 
+                                    [1.0, 0.0, 0.0], "right_lane_point")) # Red
         elif len(self.left_lane_history) > 0:
             left_lane_pt, left_lane_dist = self.left_lane_history[0]
             offset = left_lane_dist - (self.lane_width / 2)
-            self.marker_pub.publish(self.create_point_marker(left_lane_pt, 0, [0.0, 1.0, 0.0], "left_lane_point"))
+            self.marker_pub.publish(self.create_point_marker(left_lane_pt, 0, 
+                                    [0.0, 1.0, 0.0], "left_lane_point"))
         elif len(self.right_lane_history) > 0:
             right_lane_pt, right_lane_dist = self.right_lane_history[0]
             offset = (self.lane_width / 2) - right_lane_dist
-            self.marker_pub.publish(self.create_point_marker(right_lane_pt, 1, [1.0, 0.0, 0.0], "right_lane_point")) # Red
+            self.marker_pub.publish(self.create_point_marker(right_lane_pt, 1, 
+                                    [1.0, 0.0, 0.0], "right_lane_point")) # Red
         else:
             return
     
         if offset >0 and abs(offset) >= self.offset: # Vehicle is drifting towards the right
-            self.get_logger().warn(f"Warning: Lane departure shifting towards the right with lateral offset {offset:.2f}m")
+            self.get_logger().warn(f"Warning: Lane departure shifting towards \
+                                   the right with lateral offset {offset:.2f}m")
         elif offset <0 and abs(offset) >= self.offset: # Vehicle is drifting towards the left
-            self.get_logger().warn(f"Warning: Lane departure shifting towards the left with lateral offset {offset:.2f}m")
+            self.get_logger().warn(f"Warning: Lane departure shifting towards \
+                                   the left with lateral offset {offset:.2f}m")
         else: # Vehicle is within the lane
-            self.get_logger().info(f"Vehicle is within the lane with lateral offset {offset:.2f}m")
+            self.get_logger().info(f"Vehicle is within the lane with lateral \
+                                   offset {offset:.2f}m")
         
         self.left_lane_history.clear()
         self.right_lane_history.clear()

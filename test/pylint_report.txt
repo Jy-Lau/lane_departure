@@ -1,0 +1,11 @@
+************* Module lane_departure.lane_computation_node
+lane_departure/lane_departure/lane_computation_node.py:13:0: R0902: Too many instance attributes (13/7) (too-many-instance-attributes)
+lane_departure/lane_departure/lane_computation_node.py:109:15: W0718: Catching too general exception Exception (broad-exception-caught)
+************* Module lane_departure.lane_detection_node
+lane_departure/lane_departure/lane_detection_node.py:19:0: R0902: Too many instance attributes (13/7) (too-many-instance-attributes)
+lane_departure/lane_departure/lane_detection_node.py:85:4: R0915: Too many statements (77/50) (too-many-statements)
+lane_departure/lane_departure/lane_detection_node.py:13:0: C0412: Imports from package torch are not grouped (ungrouped-imports)
+
+------------------------------------------------------------------
+Your code has been rated at 9.83/10 (previous run: 9.80/10, +0.03)
+

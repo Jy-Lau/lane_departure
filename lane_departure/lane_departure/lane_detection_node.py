@@ -1,3 +1,5 @@
+import os
+import time
 import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import Image, CameraInfo
@@ -6,14 +8,12 @@ import pyrealsense2 as rs
 from cv_bridge import CvBridge
 import numpy as np
 from ament_index_python.packages import get_package_share_directory
-import os
 import torch
 from model.model import TwinLiteNetPlus
 import torch.nn.functional as F
 from geometry_msgs.msg import PointStamped, Point
 from message_filters import ApproximateTimeSynchronizer, Subscriber
 from visualization_msgs.msg import Marker
-import time
 from builtin_interfaces.msg import Duration
 
 class LaneDetectionNode(Node):
@@ -22,14 +22,15 @@ class LaneDetectionNode(Node):
         self.device = torch.device('cuda:0' if torch.cuda.is_available() else 'cpu')
 
         self.color_intrinsics = None
-        self.camera_info_sub = self.create_subscription(CameraInfo, '/camera/camera/color/camera_info', self.camera_info_callback, 10)
+        self.camera_info_sub = self.create_subscription(CameraInfo, '/camera/camera/color/camera_info',
+                                                        self.camera_info_callback, 10)
 
         self.declare_parameter('enable_display', False)
         self.enable_display = self.get_parameter('enable_display').get_parameter_value().bool_value
 
         self.declare_parameter('ll_min_area', 800)
         self.ll_min_area = self.get_parameter('ll_min_area').get_parameter_value().integer_value
-        
+
         self.declare_parameter('ll_epsilon', 0.005)
         self.ll_epsilon = self.get_parameter('ll_epsilon').get_parameter_value().double_value
 
@@ -45,9 +46,9 @@ class LaneDetectionNode(Node):
         self.marker_pub = self.create_publisher(Marker, '/lane_lines', 1)
         self.image_pub = self.create_publisher(Image, '/segmentation_image', 1)
 
-        color_sub = Subscriber(self, Image, '/camera/camera/color/image_raw')
-        depth_sub = Subscriber(self, Image, '/camera/camera/aligned_depth_to_color/image_raw')
-        self.sync = ApproximateTimeSynchronizer([color_sub, depth_sub], queue_size=1, slop=0.1)
+        self.color_sub = Subscriber(self, Image, '/camera/camera/color/image_raw')
+        self.depth_sub = Subscriber(self, Image, '/camera/camera/aligned_depth_to_color/image_raw')
+        self.sync = ApproximateTimeSynchronizer([self.color_sub, self.depth_sub], queue_size=1, slop=0.1)
         self.sync.registerCallback(self.synced_callback)
         self.bridge = CvBridge()
 
@@ -92,7 +93,8 @@ class LaneDetectionNode(Node):
         with torch.no_grad():
             _, ll_seg_out = self.model(img_tensor)
         
-        ll_seg_mask = F.interpolate(ll_seg_out, size=(original_h, original_w), mode='bilinear', align_corners=False)
+        ll_seg_mask = F.interpolate(ll_seg_out, size=(original_h, original_w), 
+                                    mode='bilinear', align_corners=False)
 
         _, ll_seg_mask = torch.max(ll_seg_mask, 1)
 
@@ -103,11 +105,11 @@ class LaneDetectionNode(Node):
         center = (700, 719)
         axes = (700, 70)
         angle = 0
-        startAngle = 180
-        endAngle = 360
+        startangle = 180
+        endangle = 360
 
         # Draw filled black half-ellipse to mask the hood region (bottom region that captured the car front)
-        cv2.ellipse(ellipse_mask, center, axes, angle, startAngle, endAngle, 0, thickness=-1)
+        cv2.ellipse(ellipse_mask, center, axes, angle, startangle, endangle, 0, thickness=-1)
 
         bottom_mask = np.zeros((720, 1280), dtype=np.uint8)
         start_row = int(720 * 0.8)
